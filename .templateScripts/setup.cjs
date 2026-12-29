@@ -9,7 +9,7 @@ const setupBrowserExtension = require('./modules/setupBrowserExtension.cjs');
 /*
  * Non-interactive usage (CI / AI agents) — every prompt can be answered by a flag:
  *   --type=project|plugin|electron|extension
- *   --hosting=github-pages|firebase|azure|none           (project)
+ *   --hosting=netlify|github-pages|firebase|azure|none   (project)
  *   --name=<kebab-case>                                  (plugin)
  *   --plugin-type=component-library|vue-plugin|utils-library|vite-plugin  (plugin)
  *   --docs=y|n                                           (plugin)

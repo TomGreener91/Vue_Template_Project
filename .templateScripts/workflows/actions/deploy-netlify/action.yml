@@ -1,0 +1,121 @@
+name: 'Deploy to Netlify'
+description: 'Deploys the built web application to Netlify, creating the site on the first deploy'
+
+inputs:
+  netlify-auth-token:
+    description: 'Netlify personal access token'
+    required: true
+  site-name:
+    description: 'Netlify site name (<site-name>.netlify.app). Defaults to <owner>-<repo>'
+    required: false
+    default: ''
+  dist-path:
+    description: 'Path to the built artifacts'
+    required: false
+    default: './dist'
+
+outputs:
+  url:
+    description: 'URL of this deploy'
+    value: ${{ steps.deploy.outputs.url }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Determine Target Environment
+      id: deploy_env
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        PR_NUMBER: ${{ github.event.number }}
+        REF: ${{ github.ref }}
+      run: |
+        if [ "$EVENT_NAME" == "pull_request" ]; then
+          echo "alias=pr-$PR_NUMBER" >> "$GITHUB_OUTPUT"
+        elif [[ "$REF" == *"dev"* ]]; then
+          echo "alias=staging" >> "$GITHUB_OUTPUT"
+        else
+          echo "alias=" >> "$GITHUB_OUTPUT"
+        fi
+
+    # The CLI can create sites too, but adds a random suffix when a name is taken, so every
+    # later run would create another site. Resolving a fixed name here keeps it to one.
+    - name: Find or Create Site
+      id: site
+      shell: bash
+      env:
+        NETLIFY_AUTH_TOKEN: ${{ inputs.netlify-auth-token }}
+        SITE_NAME: ${{ inputs.site-name || github.repository }}
+      run: |
+        if [ -z "$NETLIFY_AUTH_TOKEN" ]; then
+          echo "::error::NETLIFY_AUTH_TOKEN is not set. Add it under Settings > Secrets and variables > Actions."
+          exit 1
+        fi
+
+        api="https://api.netlify.com/api/v1"
+        auth="Authorization: Bearer $NETLIFY_AUTH_TOKEN"
+        name=$(echo "$SITE_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//' | cut -c1-63 | sed -E 's/-+$//')
+
+        sites=$(curl -sS --fail-with-body -G -H "$auth" --data-urlencode "name=$name" --data-urlencode "filter=all" "$api/sites") || {
+          echo "::error::Netlify rejected the site lookup. Check that NETLIFY_AUTH_TOKEN is valid."
+          exit 1
+        }
+        site_id=$(echo "$sites" | jq -r --arg name "$name" 'map(select(.name == $name)) | first | .id // empty')
+
+        if [ -z "$site_id" ]; then
+          echo "No Netlify site named $name yet, creating it."
+          created=$(curl -sS --fail-with-body -X POST -H "$auth" -H "Content-Type: application/json" \
+            -d "$(jq -n --arg name "$name" '{name: $name}')" "$api/sites") || {
+            echo "$created"
+            echo "::error::Could not create the Netlify site $name. If the name is taken, set the NETLIFY_SITE_NAME repository variable to another one."
+            exit 1
+          }
+          site_id=$(echo "$created" | jq -r '.id')
+        fi
+
+        echo "id=$site_id" >> "$GITHUB_OUTPUT"
+
+    - name: Deploy to Netlify
+      id: deploy
+      shell: bash
+      env:
+        NETLIFY_AUTH_TOKEN: ${{ inputs.netlify-auth-token }}
+        SITE_ID: ${{ steps.site.outputs.id }}
+        DEPLOY_ALIAS: ${{ steps.deploy_env.outputs.alias }}
+        DIST_PATH: ${{ inputs.dist-path }}
+      run: |
+        if [ -n "$DEPLOY_ALIAS" ]; then
+          target=(--alias "$DEPLOY_ALIAS")
+        else
+          target=(--prod)
+        fi
+
+        result=$(npx --yes netlify-cli@27 deploy --no-build --json --dir "$DIST_PATH" --site "$SITE_ID" "${target[@]}")
+        url=$(echo "$result" | jq -r '.url // .deploy_url')
+
+        echo "url=$url" >> "$GITHUB_OUTPUT"
+        echo "Deployed to Netlify: $url" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Comment Preview URL on PR
+      if: github.event_name == 'pull_request'
+      uses: actions/github-script@v9
+      env:
+        DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+      with:
+        github-token: ${{ github.token }}
+        script: |
+          const marker = '<!-- netlify-preview -->';
+          const body = `${marker}\nNetlify preview: ${process.env.DEPLOY_URL}`;
+          const target = { owner: context.repo.owner, repo: context.repo.repo };
+
+          const comments = await github.paginate(github.rest.issues.listComments, {
+            ...target,
+            issue_number: context.issue.number,
+          });
+          const existing = comments.find((c) => c.body && c.body.startsWith(marker));
+
+          if (existing) {
+            await github.rest.issues.updateComment({ ...target, comment_id: existing.id, body });
+          } else {
+            await github.rest.issues.createComment({ ...target, issue_number: context.issue.number, body });
+          }
