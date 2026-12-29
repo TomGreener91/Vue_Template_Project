@@ -1,0 +1,9 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# SPA fallback: Vue Router uses history mode, so deep links must serve index.html.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

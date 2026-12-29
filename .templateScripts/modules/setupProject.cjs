@@ -11,6 +11,19 @@ const {
 } = require('../utils.cjs');
 
 /**
+ * Adds netlify.toml so deep links resolve on Netlify, which has no SPA fallback by default.
+ */
+function copyNetlifyConfig() {
+  const configDest = path.join(projectRoot, 'netlify.toml');
+  if (IS_DEBUG) {
+    console.log(`[DEBUG] Would copy netlify.toml to ${configDest}`);
+    return;
+  }
+  fs.copyFileSync(path.join(templatesDir, 'web-app', 'netlify.toml'), configDest);
+  console.log('Copied netlify.toml to project root.');
+}
+
+/**
  * Orchestrates the setup of a main web app project.
  * Copies required composite actions and sets up the single unified CI/CD pipeline.
  */
@@ -25,6 +38,7 @@ async function setupProject() {
   const hostingPlatform = await selectOption(
     'Which hosting platform would you like to use for deployment?',
     [
+      { label: 'Netlify', value: 'netlify' },
       { label: 'GitHub Pages', value: 'github-pages' },
       { label: 'Firebase Hosting', value: 'firebase' },
       { label: 'Azure Static Web Apps', value: 'azure' },
@@ -35,7 +49,51 @@ async function setupProject() {
 
   let deployJobYaml = '';
 
-  if (hostingPlatform === 'github-pages') {
+  if (hostingPlatform === 'netlify') {
+    copyCompositeAction('deploy-netlify');
+    copyNetlifyConfig();
+    deployJobYaml = `  deploy-netlify-preview:
+    name: Netlify PR Preview Deploy
+    needs: health-check
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup & Build
+        uses: ./.github/actions/setup-node-build
+        with:
+          build-command: 'npm run build'
+
+      - name: Deploy to Netlify Preview
+        uses: ./.github/actions/deploy-netlify
+        with:
+          netlify-auth-token: \${{ secrets.NETLIFY_AUTH_TOKEN }}
+          site-name: \${{ vars.NETLIFY_SITE_NAME }}
+
+  deploy-netlify:
+    name: Deploy to Netlify
+    needs: release
+    if: needs.release.outputs.new_release_published == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: v\${{ needs.release.outputs.new_release_version }}
+
+      - name: Setup & Build
+        uses: ./.github/actions/setup-node-build
+        with:
+          build-command: 'npm run build'
+
+      - name: Deploy to Netlify
+        uses: ./.github/actions/deploy-netlify
+        with:
+          netlify-auth-token: \${{ secrets.NETLIFY_AUTH_TOKEN }}
+          site-name: \${{ vars.NETLIFY_SITE_NAME }}`;
+  } else if (hostingPlatform === 'github-pages') {
     copyCompositeAction('deploy-github-pages');
     deployJobYaml = `  deploy-github-pages:
     name: Deploy to GitHub Pages

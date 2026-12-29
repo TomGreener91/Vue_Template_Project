@@ -25,7 +25,7 @@ flowchart TD
         end
 
         subgraph Deployment["3. Branching Deployment (.github/actions/*)"]
-            DeployWeb["deploy-web<br/>(GitHub Pages / Firebase / Azure)"]
+            DeployWeb["deploy-web<br/>(Netlify / GitHub Pages / Firebase / Azure)"]
             PublishNPM["publish-npm<br/>(NPM Registry + VitePress Docs)"]
             ReleaseElec["release-electron<br/>(Multi-OS Matrix & GH Releases)"]
             ReleaseExt["release-extension<br/>(Zipped Extension & GH Releases)"]
@@ -95,12 +95,26 @@ Deployment logic is modularized into reusable **composite actions**, keeping tar
 | Action                    | Target         | Behavior                                                                                                                   |
 | :------------------------ | :------------- | :------------------------------------------------------------------------------------------------------------------------- |
 | **`setup-node-build`**    | All            | Shared setup for Node.js caching, dependency installation (`npm ci`), and build execution.                                 |
+| **`deploy-netlify`**      | Web App        | Deploys to Netlify, creating the site on first deploy (preview URL on PRs, staging on `dev`, production on `main`).        |
 | **`deploy-github-pages`** | Web App / Docs | Configures GitHub Pages, uploads dist artifact, and triggers deployment.                                                   |
 | **`deploy-firebase`**     | Web App        | Deploys to Firebase Hosting (ephemeral preview channels on PRs, staging channel on `dev`, live on `main`).                 |
 | **`deploy-azure`**        | Web App        | Deploys to Azure Static Web Apps (preview slot on PRs, staging on `dev`, production on `main`).                            |
 | **`publish-npm`**         | Plugin         | Handles `--dry-run` on PR/dev, live publishing to NPM on `main`, and optional VitePress docs deployment.                   |
 | **`release-electron`**    | Desktop        | Multi-OS build matrix (`ubuntu`, `windows`, `macos`), packaging native installers, and uploading assets to GitHub Release. |
 | **`release-extension`**   | Extension      | Compiles extension, packages `.zip` archive, and uploads to GitHub Release.                                                |
+
+---
+
+#### Netlify setup
+
+Nothing needs creating in Netlify. In the GitHub repo, under **Settings > Secrets and variables > Actions**, add:
+
+| Name                 | Kind     | Required | Value                                                                                            |
+| :------------------- | :------- | :------- | :----------------------------------------------------------------------------------------------- |
+| `NETLIFY_AUTH_TOKEN` | Secret   | Yes      | A Netlify personal access token. One token can serve every project.                              |
+| `NETLIFY_SITE_NAME`  | Variable | No       | The site's subdomain. Defaults to `<owner>-<repo>`; update it if you rename the site in Netlify. |
+
+If the token can already see a site with that name, the pipeline deploys to it. Don't also link the repo to that site in Netlify, or every push builds twice.
 
 ---
 
@@ -112,7 +126,7 @@ Deployment logic is modularized into reusable **composite actions**, keeping tar
 | **NPM Package Publishing**                | 🧪 **Dry Run** (`--dry-run`) | 🧪 **Dry Run** (`--dry-run`)       | 🚀 **Live Publish** (`--access public`) |
 | **VitePress Docs Deployment**             | ⏭️ Skipped                   | ⏭️ Skipped                         | 🚀 **Deployed to GitHub Pages**         |
 | **Semantic Release Tag**                  | ⏭️ Skipped                   | 🏷️ Prerelease tag (`v1.0.0-dev.1`) | 🏷️ Official release tag (`v1.0.0`)      |
-| **Web Hosting (Firebase/Azure)**          | 🌐 Ephemeral preview URL     | 🌐 Deploys to Staging channel      | 🌐 Deploys to Live / Production         |
+| **Web Hosting (Netlify/Firebase/Azure)**  | 🌐 Ephemeral preview URL     | 🌐 Deploys to Staging channel      | 🌐 Deploys to Live / Production         |
 | **Electron & Extensions**                 | 📦 Local build check         | 📦 Pre-release GitHub Release      | 📦 Official Latest GitHub Release       |
 
 ---

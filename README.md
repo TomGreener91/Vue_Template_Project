@@ -35,7 +35,7 @@ Every prompt can be answered with a flag, so the script runs without arrow-key m
 | Flag            | Values                                                            | Applies to                                  |
 | --------------- | ----------------------------------------------------------------- | ------------------------------------------- |
 | `--type`        | `project`, `plugin`, `electron`, `extension`                      | All                                         |
-| `--hosting`     | `github-pages`, `firebase`, `azure`, `none`                       | `project`                                   |
+| `--hosting`     | `netlify`, `github-pages`, `firebase`, `azure`, `none`            | `project`                                   |
 | `--name`        | kebab-case name                                                   | `plugin`                                    |
 | `--plugin-type` | `component-library`, `vue-plugin`, `utils-library`, `vite-plugin` | `plugin`                                    |
 | `--docs`        | `y`, `n`                                                          | `plugin`                                    |
